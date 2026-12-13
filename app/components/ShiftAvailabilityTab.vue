@@ -429,17 +429,19 @@ async function saveAvailabilities() {
   <div class="flex flex-col gap-3">
     <div
       v-if="!saveHintDismissed"
-      class="flex items-start gap-3 rounded-md border border-primary bg-surface px-4 py-3 text-sm text-on-surface"
+      class="flex items-start gap-3 rounded-md border border-error/40 bg-error px-4 py-3 text-sm font-medium text-on-error"
       role="status"
     >
-      <InformationCircleIcon class="mt-0.5 size-5 shrink-0 text-primary" />
+      <InformationCircleIcon class="mt-0.5 size-5 shrink-0" />
       <p class="flex-1">
         Achtung neu: Änderungen an Verfügbarkeiten und Einstellungen werden erst nach
         Speichern übernommen.
       </p>
       <UiIconButton
+        variant="nohover"
         tooltip="Hinweis schließen"
         aria-label="Hinweis schließen"
+        class="text-on-error"
         @click="dismissSaveHint"
       >
         <XMarkIcon class="size-5" />
