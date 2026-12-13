@@ -8,7 +8,13 @@ import {
   useVueTable,
   type SortingState,
 } from '@tanstack/vue-table';
-import { Cog6ToothIcon, EyeIcon } from '@heroicons/vue/24/outline';
+import {
+  Cog6ToothIcon,
+  EyeIcon,
+  InformationCircleIcon,
+  XMarkIcon,
+} from '@heroicons/vue/24/outline';
+import { useLocalStorage } from '@vueuse/core';
 import type { PlannedShift } from '~~/shared/types/planned-shift';
 import type {
   AvailabilityStatus,
@@ -28,12 +34,24 @@ import {
 } from '~/utils/shift-plan';
 
 const selectedMonth = defineModel<Date>('selectedMonth', { required: true });
+const hasUnsavedChanges = defineModel<boolean>('hasUnsavedChanges', {
+  default: false,
+});
 
 const props = defineProps<{
   isAdmin: boolean;
 }>();
 
 const { user: currentUser } = useUserSession();
+
+const saveHintDismissed = useLocalStorage(
+  'shift-availability-save-hint-v1',
+  false,
+);
+
+function dismissSaveHint() {
+  saveHintDismissed.value = true;
+}
 
 const showAllUsers = ref(false);
 const showSettings = ref(false);
@@ -194,14 +212,6 @@ type AvailabilityRow = {
 
 const pendingStatuses = ref<Record<string, AvailabilityStatus>>({});
 
-watch(monthParam, () => {
-  pendingStatuses.value = {};
-});
-
-watch(showAllUsers, () => {
-  pendingStatuses.value = {};
-});
-
 const rows = computed<AvailabilityRow[]>(() => {
   const shiftById = new Map(
     (plannedShifts.value ?? []).map((shift) => [shift.id, shift]),
@@ -231,6 +241,40 @@ const rows = computed<AvailabilityRow[]>(() => {
 const availabilitiesDirty = computed(
   () => Object.keys(pendingStatuses.value).length > 0,
 );
+
+watch(
+  availabilitiesDirty,
+  (dirty) => {
+    hasUnsavedChanges.value = dirty;
+  },
+  { immediate: true },
+);
+
+const { confirmDiscardUnsavedChanges } = useUnsavedChangesGuard(
+  availabilitiesDirty,
+);
+
+const displayMonth = computed({
+  get: () => selectedMonth.value,
+  set: (next) => {
+    if (next.getTime() === selectedMonth.value.getTime()) return;
+    if (availabilitiesDirty.value && !confirmDiscardUnsavedChanges()) return;
+    pendingStatuses.value = {};
+    selectedMonth.value = next;
+  },
+});
+
+function discardChanges() {
+  pendingStatuses.value = {};
+}
+
+function toggleShowAllUsers() {
+  if (availabilitiesDirty.value && !confirmDiscardUnsavedChanges()) return;
+  pendingStatuses.value = {};
+  showAllUsers.value = !showAllUsers.value;
+}
+
+defineExpose({ discardChanges });
 
 const sorting = ref<SortingState>([{ id: 'date', desc: false }]);
 const globalSearch = ref('');
@@ -375,6 +419,7 @@ async function saveAvailabilities() {
       ),
     );
     pendingStatuses.value = {};
+    dismissSaveHint();
     await refreshAvailabilities();
   } finally {
     savingAvailabilities.value = false;
@@ -384,6 +429,25 @@ async function saveAvailabilities() {
 
 <template>
   <div class="flex flex-col gap-3">
+    <div
+      v-if="!saveHintDismissed"
+      class="flex items-start gap-3 rounded-md border border-primary bg-surface px-4 py-3 text-sm text-on-surface"
+      role="status"
+    >
+      <InformationCircleIcon class="mt-0.5 size-5 shrink-0 text-primary" />
+      <p class="flex-1">
+        Achtung neu: Änderungen an Verfügbarkeiten und Einstellungen werden erst nach
+        Speichern übernommen.
+      </p>
+      <UiIconButton
+        tooltip="Hinweis schließen"
+        aria-label="Hinweis schließen"
+        @click="dismissSaveHint"
+      >
+        <XMarkIcon class="size-5" />
+      </UiIconButton>
+    </div>
+
     <UiDataTable
       v-model:global-search="globalSearch"
       :table="table"
@@ -399,7 +463,7 @@ async function saveAvailabilities() {
                 ? 'Nur eigene Verfügbarkeiten anzeigen'
                 : 'Verfügbarkeiten aller Genoss*innen anzeigen'
             "
-            @click="showAllUsers = !showAllUsers"
+            @click="toggleShowAllUsers"
           >
             <EyeIcon class="size-6" />
           </UiIconButton>
@@ -471,7 +535,7 @@ async function saveAvailabilities() {
       </template>
 
       <template #toolbar>
-        <CalendarHeader v-model="selectedMonth" allow-past-months />
+        <CalendarHeader v-model="displayMonth" allow-past-months />
       </template>
 
       <template #cell="{ cell, row }">
