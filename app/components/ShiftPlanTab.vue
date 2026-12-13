@@ -24,6 +24,7 @@ import {
   formatIsoDate,
   formatTimeRange,
   monthParamFromDate,
+  toIsoDateString,
   weekdayLabelFromDate,
 } from '~/utils/shift-plan';
 
@@ -356,6 +357,7 @@ async function applyAssignments() {
     v-model:global-search="globalSearch"
     :table="table"
     :show-search="true"
+    :row-group-key="(row) => toIsoDateString(row.date)"
   >
     <template #toolbar>
       <CalendarHeader v-model="selectedMonth" allow-past-months />

@@ -373,6 +373,7 @@ const defaultShiftDate = computed(() => {
         v-model:global-search="shiftSearch"
         :table="shiftTable"
         :show-search="false"
+        :row-group-key="(row) => toIsoDateString(row.date)"
       >
         <template v-if="isAdmin" #actions>
           <div class="flex flex-wrap gap-2">

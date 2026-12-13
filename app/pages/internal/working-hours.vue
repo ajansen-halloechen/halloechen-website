@@ -17,6 +17,7 @@ import type { WorkingHourFormData } from '~/components/WorkingHourForm.vue';
 import { createUserAvatarColumn } from '~/utils/user-table-columns';
 import { getUserDisplayName } from '~/utils/user-display';
 import { monthStartFromIsoDate } from '~/utils/month';
+import { toIsoDateString as rowDateKey } from '~/utils/shift-plan';
 
 definePageMeta({ layout: 'internal', middleware: ['auth'] });
 
@@ -329,6 +330,7 @@ function openProfileModal(user: User) {
       :table="table"
       :show-search="true"
       :highlighted-row-id="highlightedRowId"
+      :row-group-key="(row) => rowDateKey(row.date)"
     >
       <template #actions>
         <UiModal v-model:open="showCreateModal" title="Arbeitszeit erfassen">

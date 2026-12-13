@@ -22,6 +22,7 @@ import { monthStartFromIsoDate } from '~/utils/month';
 import {
   formatIsoDate,
   formatTimeRange,
+  toIsoDateString,
   weekdayLabelFromDate,
 } from '~/utils/shift-plan';
 import { getUserDisplayName } from '~/utils/user-display';
@@ -51,11 +52,6 @@ const { data: calendarEntries, refresh: refreshCalendarEntries } =
 const userMap = computed(
   () => new Map((backendUsers.value ?? []).map((u) => [u.id, u])),
 );
-
-function toIsoDateString(date: Date | string): string {
-  if (typeof date === 'string') return date.slice(0, 10);
-  return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}-${String(date.getDate()).padStart(2, '0')}`;
-}
 
 function formatEntryTime(entry: CalendarEntry): string {
   const startIso = toIsoDateString(entry.startDate);
@@ -253,6 +249,7 @@ function openDeleteModal(entry: CalendarEntry) {
       :table="table"
       :show-search="true"
       :highlighted-row-id="highlightedRowId"
+      :row-group-key="(row) => toIsoDateString(row.startDate)"
     >
       <template #actions>
         <div class="flex items-center gap-1">
