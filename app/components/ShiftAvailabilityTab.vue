@@ -43,6 +43,7 @@ const props = defineProps<{
 }>();
 
 const { user: currentUser } = useUserSession();
+const { error: toastError } = useToast();
 
 const saveHintDismissed = useLocalStorage(
   'shift-availability-save-hint-v1',
@@ -408,17 +409,48 @@ async function saveAvailabilities() {
 
   savingAvailabilities.value = true;
   try {
-    await Promise.all(
+    const results = await Promise.allSettled(
       entries.map(([plannedShiftId, status]) =>
         $fetch('/api/shift-availabilities', {
           method: 'PUT',
           body: { plannedShiftId, status },
-        }),
+        }).then(() => plannedShiftId),
       ),
     );
-    pendingStatuses.value = {};
-    dismissSaveHint();
-    await refreshAvailabilities();
+
+    const succeededIds = new Set(
+      results.flatMap((result) =>
+        result.status === 'fulfilled' ? [result.value] : [],
+      ),
+    );
+    const failedCount = results.length - succeededIds.size;
+
+    if (succeededIds.size > 0) {
+      try {
+        // Refresh while pending still overlays intended values, then drop
+        // only the rows that actually persisted.
+        await refreshAvailabilities();
+        const remaining = { ...pendingStatuses.value };
+        for (const plannedShiftId of succeededIds) {
+          delete remaining[plannedShiftId];
+        }
+        pendingStatuses.value = remaining;
+        if (failedCount === 0) dismissSaveHint();
+      } catch {
+        toastError(
+          'Speichern war erfolgreich, die Anzeige konnte aber nicht aktualisiert werden.',
+        );
+        return;
+      }
+    }
+
+    if (failedCount > 0) {
+      toastError(
+        failedCount === results.length
+          ? 'Verfügbarkeiten konnten nicht gespeichert werden.'
+          : 'Einige Verfügbarkeiten konnten nicht gespeichert werden.',
+      );
+    }
   } finally {
     savingAvailabilities.value = false;
   }
