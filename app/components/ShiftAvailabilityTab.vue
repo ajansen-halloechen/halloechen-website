@@ -250,31 +250,33 @@ watch(
   { immediate: true },
 );
 
-const { confirmDiscardUnsavedChanges } = useUnsavedChangesGuard(
-  availabilitiesDirty,
-);
-
-const displayMonth = computed({
-  get: () => selectedMonth.value,
-  set: (next) => {
-    if (next.getTime() === selectedMonth.value.getTime()) return;
-    if (availabilitiesDirty.value && !confirmDiscardUnsavedChanges()) return;
-    pendingStatuses.value = {};
-    selectedMonth.value = next;
-  },
-});
+useUnsavedChangesGuard(availabilitiesDirty);
 
 function discardChanges() {
   pendingStatuses.value = {};
 }
 
-function toggleShowAllUsers() {
-  if (availabilitiesDirty.value && !confirmDiscardUnsavedChanges()) return;
-  pendingStatuses.value = {};
-  showAllUsers.value = !showAllUsers.value;
+/** Confirm if dirty, then clear pending. Returns false when the user cancels. */
+function confirmDiscardPending(): boolean {
+  if (!availabilitiesDirty.value) return true;
+  if (!confirmDiscardUnsavedChanges()) return false;
+  discardChanges();
+  return true;
 }
 
-defineExpose({ discardChanges });
+const displayMonth = computed({
+  get: () => selectedMonth.value,
+  set: (next) => {
+    if (next.getTime() === selectedMonth.value.getTime()) return;
+    if (!confirmDiscardPending()) return;
+    selectedMonth.value = next;
+  },
+});
+
+function toggleShowAllUsers() {
+  if (!confirmDiscardPending()) return;
+  showAllUsers.value = !showAllUsers.value;
+}
 
 const sorting = ref<SortingState>([{ id: 'date', desc: false }]);
 const globalSearch = ref('');
@@ -398,10 +400,6 @@ function setStatus(row: AvailabilityRow, status: string | undefined) {
   }
 
   pendingStatuses.value = next;
-}
-
-function cancelAvailabilities() {
-  pendingStatuses.value = {};
 }
 
 async function saveAvailabilities() {
@@ -574,7 +572,7 @@ async function saveAvailabilities() {
         type="button"
         variant="outlined"
         :disabled="!availabilitiesDirty || savingAvailabilities"
-        @click="cancelAvailabilities"
+        @click="discardChanges"
       >
         Abbrechen
       </UiButton>

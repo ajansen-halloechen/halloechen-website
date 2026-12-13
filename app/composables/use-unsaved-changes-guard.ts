@@ -1,3 +1,4 @@
+import { useEventListener } from '@vueuse/core';
 import type { MaybeRefOrGetter } from 'vue';
 
 export const UNSAVED_AVAILABILITY_MESSAGE =
@@ -9,27 +10,32 @@ export function confirmDiscardUnsavedChanges(
   return window.confirm(message);
 }
 
+/** SPA leave confirm + native beforeunload; flags avoid double prompts on tab close. */
 export function useUnsavedChangesGuard(
   hasUnsavedChanges: MaybeRefOrGetter<boolean>,
 ) {
+  let nativeUnloadArmed = false;
+  let allowUnload = false;
+
   onBeforeRouteLeave(() => {
-    if (!toValue(hasUnsavedChanges)) return true;
-    return confirmDiscardUnsavedChanges();
+    if (!toValue(hasUnsavedChanges) || nativeUnloadArmed || allowUnload) {
+      return true;
+    }
+
+    const ok = confirmDiscardUnsavedChanges();
+    if (ok) allowUnload = true;
+    return ok;
   });
 
-  function onBeforeUnload(event: BeforeUnloadEvent) {
-    if (!toValue(hasUnsavedChanges)) return;
+  useEventListener(window, 'beforeunload', (event) => {
+    if (allowUnload || !toValue(hasUnsavedChanges)) return;
+
+    nativeUnloadArmed = true;
     event.preventDefault();
     event.returnValue = '';
-  }
-
-  onMounted(() => {
-    window.addEventListener('beforeunload', onBeforeUnload);
   });
 
-  onUnmounted(() => {
-    window.removeEventListener('beforeunload', onBeforeUnload);
+  useEventListener(window, 'focus', () => {
+    nativeUnloadArmed = false;
   });
-
-  return { confirmDiscardUnsavedChanges };
 }

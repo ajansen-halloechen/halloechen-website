@@ -1,6 +1,5 @@
 <script setup lang="ts">
 import { UserRole } from '~~/shared/types/user';
-import { confirmDiscardUnsavedChanges } from '~/composables/use-unsaved-changes-guard';
 
 definePageMeta({ layout: 'internal', middleware: ['auth'] });
 
@@ -12,9 +11,8 @@ const today = new Date();
 const selectedMonth = ref(new Date(today.getFullYear(), today.getMonth(), 1));
 const activeTab = ref('plan');
 const availabilityHasUnsavedChanges = ref(false);
-const availabilityTab = ref<{ discardChanges: () => void } | null>(null);
 
-/** Ignore tab updates briefly after window.confirm (click/focus fall-through). */
+// Suppress click/focus fall-through after window.confirm.
 let ignoreTabChangesUntil = 0;
 
 function onTabChange(next: string | undefined) {
@@ -29,7 +27,8 @@ function onTabChange(next: string | undefined) {
     const ok = confirmDiscardUnsavedChanges();
     ignoreTabChangesUntil = Date.now() + 300;
     if (!ok) return;
-    availabilityTab.value?.discardChanges();
+    // Tab content unmounts and drops pending; clear the parent flag now.
+    availabilityHasUnsavedChanges.value = false;
   }
 
   activeTab.value = next;
@@ -58,7 +57,6 @@ const tabs = [
         </template>
         <template #availability>
           <ShiftAvailabilityTab
-            ref="availabilityTab"
             v-model:selected-month="selectedMonth"
             v-model:has-unsaved-changes="availabilityHasUnsavedChanges"
             :is-admin="isAdmin"
