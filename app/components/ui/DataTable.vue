@@ -51,7 +51,7 @@ function isStripedRow(rows: Row<T>[], index: number): boolean {
       class="mb-10 overflow-x-auto bg-surface rounded-md border border-primary"
     >
       <table class="min-w-full divide-y divide-primary">
-        <thead class="bg-primary-100">
+        <thead class="bg-primary-200">
           <tr
             v-for="headerGroup in table.getHeaderGroups()"
             :key="headerGroup.id"
@@ -111,9 +111,9 @@ function isStripedRow(rows: Row<T>[], index: number): boolean {
             v-for="(row, index) in table.getRowModel().rows"
             :key="row.id"
             :data-row-id="row.id"
-            class="hover:bg-primary-200"
+            class="hover:bg-primary-300"
             :class="{
-              'bg-primary-50': isStripedRow(table.getRowModel().rows, index),
+              'bg-primary-100': isStripedRow(table.getRowModel().rows, index),
               'animate-row-highlight': highlightedRowId === row.id,
             }"
           >
