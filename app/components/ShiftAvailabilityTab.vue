@@ -8,8 +8,7 @@ import {
   useVueTable,
   type SortingState,
 } from '@tanstack/vue-table';
-import { Cog6ToothIcon } from '@heroicons/vue/24/outline';
-import { useDebounceFn } from '@vueuse/core';
+import { Cog6ToothIcon, EyeIcon } from '@heroicons/vue/24/outline';
 import type { PlannedShift } from '~~/shared/types/planned-shift';
 import type {
   AvailabilityStatus,
@@ -41,7 +40,15 @@ const showSettings = ref(false);
 const showProfileModal = ref(false);
 const profileUser = ref<User>();
 const savingPreferences = ref(false);
-let syncingPreferencesFromServer = false;
+const savingAvailabilities = ref(false);
+
+type PreferencesSnapshot = {
+  maxBarShiftsPerMonth: string;
+  maxBarSupportShiftsPerMonth: string;
+  maxCleaningShiftsPerMonth: string;
+  shiftsOnConsecutiveDays: boolean;
+  shiftsInConsecutiveWeeks: boolean;
+};
 
 function openProfileModal(user: User) {
   profileUser.value = user;
@@ -74,30 +81,67 @@ const maxBarSupportShiftsPerMonth = ref('1');
 const maxCleaningShiftsPerMonth = ref('1');
 const shiftsOnConsecutiveDays = ref(false);
 const shiftsInConsecutiveWeeks = ref(false);
+const preferencesSnapshot = ref<PreferencesSnapshot | null>(null);
+
+function applyPreferencesSnapshot(snapshot: PreferencesSnapshot) {
+  maxBarShiftsPerMonth.value = snapshot.maxBarShiftsPerMonth;
+  maxBarSupportShiftsPerMonth.value = snapshot.maxBarSupportShiftsPerMonth;
+  maxCleaningShiftsPerMonth.value = snapshot.maxCleaningShiftsPerMonth;
+  shiftsOnConsecutiveDays.value = snapshot.shiftsOnConsecutiveDays;
+  shiftsInConsecutiveWeeks.value = snapshot.shiftsInConsecutiveWeeks;
+  preferencesSnapshot.value = { ...snapshot };
+}
+
+function preferencesFromServer(
+  prefs: ResolvedShiftUserPreference,
+): PreferencesSnapshot {
+  return {
+    maxBarShiftsPerMonth: String(prefs.maxBarShiftsPerMonth),
+    maxBarSupportShiftsPerMonth: String(prefs.maxBarSupportShiftsPerMonth),
+    maxCleaningShiftsPerMonth: String(prefs.maxCleaningShiftsPerMonth),
+    shiftsOnConsecutiveDays: prefs.shiftsOnConsecutiveDays,
+    shiftsInConsecutiveWeeks: prefs.shiftsInConsecutiveWeeks,
+  };
+}
 
 watch(
   preferences,
   (prefs) => {
     if (!prefs) return;
-    syncingPreferencesFromServer = true;
-    maxBarShiftsPerMonth.value = String(prefs.maxBarShiftsPerMonth);
-    maxBarSupportShiftsPerMonth.value = String(
-      prefs.maxBarSupportShiftsPerMonth,
-    );
-    maxCleaningShiftsPerMonth.value = String(prefs.maxCleaningShiftsPerMonth);
-    shiftsOnConsecutiveDays.value = prefs.shiftsOnConsecutiveDays;
-    shiftsInConsecutiveWeeks.value = prefs.shiftsInConsecutiveWeeks;
-    nextTick(() => {
-      syncingPreferencesFromServer = false;
-    });
+    applyPreferencesSnapshot(preferencesFromServer(prefs));
   },
   { immediate: true },
 );
+
+watch(showSettings, (isOpen) => {
+  if (!isOpen && preferences.value) {
+    applyPreferencesSnapshot(preferencesFromServer(preferences.value));
+  }
+});
+
+const preferencesDirty = computed(() => {
+  const snapshot = preferencesSnapshot.value;
+  if (!snapshot) return false;
+  return (
+    maxBarShiftsPerMonth.value !== snapshot.maxBarShiftsPerMonth ||
+    maxBarSupportShiftsPerMonth.value !== snapshot.maxBarSupportShiftsPerMonth ||
+    maxCleaningShiftsPerMonth.value !== snapshot.maxCleaningShiftsPerMonth ||
+    shiftsOnConsecutiveDays.value !== snapshot.shiftsOnConsecutiveDays ||
+    shiftsInConsecutiveWeeks.value !== snapshot.shiftsInConsecutiveWeeks
+  );
+});
 
 function parseNonNegativeInt(value: string): number | null {
   const parsed = Number(value);
   if (!Number.isInteger(parsed) || parsed < 0) return null;
   return parsed;
+}
+
+function cancelPreferences() {
+  if (preferences.value) {
+    applyPreferencesSnapshot(preferencesFromServer(preferences.value));
+  }
+  showSettings.value = false;
 }
 
 async function savePreferences() {
@@ -119,32 +163,11 @@ async function savePreferences() {
       },
     });
     await refreshPreferences();
+    showSettings.value = false;
   } finally {
     savingPreferences.value = false;
   }
 }
-
-const savePreferencesDebounced = useDebounceFn(() => {
-  if (syncingPreferencesFromServer) return;
-  void savePreferences();
-}, 300);
-
-watch(
-  [
-    maxBarShiftsPerMonth,
-    maxBarSupportShiftsPerMonth,
-    maxCleaningShiftsPerMonth,
-  ],
-  () => {
-    if (syncingPreferencesFromServer) return;
-    savePreferencesDebounced();
-  },
-);
-
-watch([shiftsOnConsecutiveDays, shiftsInConsecutiveWeeks], () => {
-  if (syncingPreferencesFromServer) return;
-  void savePreferences();
-});
 
 const userMap = computed(
   () => new Map((backendUsers.value ?? []).map((u) => [u.id, u])),
@@ -169,6 +192,16 @@ type AvailabilityRow = {
   status: AvailabilityStatus;
 };
 
+const pendingStatuses = ref<Record<string, AvailabilityStatus>>({});
+
+watch(monthParam, () => {
+  pendingStatuses.value = {};
+});
+
+watch(showAllUsers, () => {
+  pendingStatuses.value = {};
+});
+
 const rows = computed<AvailabilityRow[]>(() => {
   const shiftById = new Map(
     (plannedShifts.value ?? []).map((shift) => [shift.id, shift]),
@@ -176,6 +209,10 @@ const rows = computed<AvailabilityRow[]>(() => {
 
   return (availabilities.value ?? []).map((availability) => {
     const shift = shiftById.get(availability.plannedShiftId);
+    const pending =
+      availability.userId === currentUser.value?.id
+        ? pendingStatuses.value[availability.plannedShiftId]
+        : undefined;
     return {
       id: `${availability.userId}-${availability.plannedShiftId}`,
       plannedShiftId: availability.plannedShiftId,
@@ -186,14 +223,17 @@ const rows = computed<AvailabilityRow[]>(() => {
       startTime: shift?.startTime ?? '',
       endTime: shift?.endTime ?? '',
       plusOneDay: shift?.plusOneDay ?? false,
-      status: availability.status,
+      status: pending ?? availability.status,
     };
   });
 });
 
+const availabilitiesDirty = computed(
+  () => Object.keys(pendingStatuses.value).length > 0,
+);
+
 const sorting = ref<SortingState>([{ id: 'date', desc: false }]);
 const globalSearch = ref('');
-const savingIds = ref(new Set<string>());
 
 const columnHelper = createColumnHelper<AvailabilityRow>();
 const avatarColumn = createUserAvatarColumn(columnHelper);
@@ -297,22 +337,47 @@ function canEditRow(row: AvailabilityRow) {
   return row.userId === currentUser.value?.id;
 }
 
-async function setStatus(row: AvailabilityRow, status: string | undefined) {
+function setStatus(row: AvailabilityRow, status: string | undefined) {
   if (!status || !canEditRow(row)) return;
-  savingIds.value = new Set([...savingIds.value, row.plannedShiftId]);
+
+  const original = (availabilities.value ?? []).find(
+    (availability) =>
+      availability.plannedShiftId === row.plannedShiftId &&
+      availability.userId === row.userId,
+  );
+  const next = { ...pendingStatuses.value };
+
+  if (original && original.status === status) {
+    delete next[row.plannedShiftId];
+  } else {
+    next[row.plannedShiftId] = status as AvailabilityStatus;
+  }
+
+  pendingStatuses.value = next;
+}
+
+function cancelAvailabilities() {
+  pendingStatuses.value = {};
+}
+
+async function saveAvailabilities() {
+  const entries = Object.entries(pendingStatuses.value);
+  if (entries.length === 0) return;
+
+  savingAvailabilities.value = true;
   try {
-    await $fetch('/api/shift-availabilities', {
-      method: 'PUT',
-      body: {
-        plannedShiftId: row.plannedShiftId,
-        status: status as AvailabilityStatus,
-      },
-    });
+    await Promise.all(
+      entries.map(([plannedShiftId, status]) =>
+        $fetch('/api/shift-availabilities', {
+          method: 'PUT',
+          body: { plannedShiftId, status },
+        }),
+      ),
+    );
+    pendingStatuses.value = {};
     await refreshAvailabilities();
   } finally {
-    const next = new Set(savingIds.value);
-    next.delete(row.plannedShiftId);
-    savingIds.value = next;
+    savingAvailabilities.value = false;
   }
 }
 </script>
@@ -325,13 +390,26 @@ async function setStatus(row: AvailabilityRow, status: string | undefined) {
       :show-search="true"
     >
       <template #actions>
-        <UiModal v-model:open="showSettings" title="Einstellungen">
-          <template #trigger>
-            <UiIconButton variant="solid" tooltip="Einstellungen">
-              <Cog6ToothIcon class="size-6" />
-            </UiIconButton>
-          </template>
-          <div class="flex flex-col gap-6">
+        <div class="flex items-center gap-2">
+          <UiIconButton
+            v-if="isAdmin"
+            :variant="showAllUsers ? 'solid' : 'plain'"
+            :tooltip="
+              showAllUsers
+                ? 'Nur eigene Verfügbarkeiten anzeigen'
+                : 'Alle Verfügbarkeiten anzeigen'
+            "
+            @click="showAllUsers = !showAllUsers"
+          >
+            <EyeIcon class="size-6" />
+          </UiIconButton>
+
+          <UiModal v-model:open="showSettings" title="Einstellungen">
+            <template #trigger>
+              <UiIconButton variant="solid" tooltip="Einstellungen">
+                <Cog6ToothIcon class="size-6" />
+              </UiIconButton>
+            </template>
             <div class="flex flex-col gap-4">
               <fieldset
                 :disabled="savingPreferences"
@@ -369,16 +447,27 @@ async function setStatus(row: AvailabilityRow, status: string | undefined) {
                 />
               </fieldset>
             </div>
-            <div v-if="isAdmin" class="flex flex-col gap-4">
-              <span class="text-lg font-semibold">Anzeige</span>
-              <UiCheckbox
-                id="avail-all-users"
-                v-model="showAllUsers"
-                label="Alle Genoss*innen anzeigen"
-              />
-            </div>
-          </div>
-        </UiModal>
+            <template #footer>
+              <div class="flex justify-end gap-2">
+                <UiButton
+                  type="button"
+                  variant="outlined"
+                  :disabled="savingPreferences"
+                  @click="cancelPreferences"
+                >
+                  Abbrechen
+                </UiButton>
+                <UiButton
+                  type="button"
+                  :disabled="!preferencesDirty || savingPreferences"
+                  @click="savePreferences"
+                >
+                  {{ savingPreferences ? 'Speichern…' : 'Speichern' }}
+                </UiButton>
+              </div>
+            </template>
+          </UiModal>
+        </div>
       </template>
 
       <template #toolbar>
@@ -402,10 +491,7 @@ async function setStatus(row: AvailabilityRow, status: string | undefined) {
             :model-value="row.original.status"
             :name="`avail-${row.original.id}`"
             :options="statusOptions"
-            :disabled="
-              !canEditRow(row.original) ||
-              savingIds.has(row.original.plannedShiftId)
-            "
+            :disabled="!canEditRow(row.original) || savingAvailabilities"
             @update:model-value="setStatus(row.original, $event)"
           />
         </template>
@@ -418,6 +504,24 @@ async function setStatus(row: AvailabilityRow, status: string | undefined) {
       </template>
       <template #empty>Keine Schichten in diesem Monat.</template>
     </UiDataTable>
+
+    <div class="flex justify-end gap-2">
+      <UiButton
+        type="button"
+        variant="outlined"
+        :disabled="!availabilitiesDirty || savingAvailabilities"
+        @click="cancelAvailabilities"
+      >
+        Abbrechen
+      </UiButton>
+      <UiButton
+        type="button"
+        :disabled="!availabilitiesDirty || savingAvailabilities"
+        @click="saveAvailabilities"
+      >
+        {{ savingAvailabilities ? 'Speichern…' : 'Speichern' }}
+      </UiButton>
+    </div>
 
     <UserProfileModal v-model:open="showProfileModal" :user="profileUser" />
   </div>
