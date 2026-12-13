@@ -397,7 +397,7 @@ async function saveAvailabilities() {
             :tooltip="
               showAllUsers
                 ? 'Nur eigene Verfügbarkeiten anzeigen'
-                : 'Alle Verfügbarkeiten anzeigen'
+                : 'Verfügbarkeiten aller Genoss*innen anzeigen'
             "
             @click="showAllUsers = !showAllUsers"
           >
