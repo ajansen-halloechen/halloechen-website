@@ -25,6 +25,7 @@ import {
   formatIsoDate,
   formatTimeRange,
   monthParamFromDate,
+  toIsoDateString,
   weekdayLabelFromDate,
 } from '~/utils/shift-plan';
 
@@ -323,6 +324,7 @@ async function setStatus(row: AvailabilityRow, status: string | undefined) {
       v-model:global-search="globalSearch"
       :table="table"
       :show-search="true"
+      :row-group-key="(row) => toIsoDateString(row.date)"
     >
       <template #actions>
         <UiModal v-model:open="showSettings" title="Einstellungen">

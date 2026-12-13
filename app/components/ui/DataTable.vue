@@ -8,13 +8,29 @@ import {
 } from '@tanstack/vue-table';
 import { ChevronUpIcon, ChevronDownIcon } from '@heroicons/vue/24/outline';
 
-defineProps<{
+const props = defineProps<{
   table: Table<T>;
   showSearch?: boolean;
   highlightedRowId?: string | null;
+  /** Consecutive rows with the same key share one band. Without it, each row is its own band. */
+  rowGroupKey?: (row: T) => string;
 }>();
 
 const globalSearch = defineModel<string>('globalSearch', { default: '' });
+
+function isStripedRow(rows: Row<T>[], index: number): boolean {
+  let band = 0;
+  let previousKey: string | undefined;
+
+  for (let i = 0; i <= index; i++) {
+    const row = rows[i]!;
+    const key = props.rowGroupKey?.(row.original) ?? row.id;
+    if (previousKey !== undefined && key !== previousKey) band ^= 1;
+    previousKey = key;
+  }
+
+  return band === 1;
+}
 </script>
 
 <template>
@@ -35,7 +51,7 @@ const globalSearch = defineModel<string>('globalSearch', { default: '' });
       class="mb-10 overflow-x-auto bg-surface rounded-md border border-primary"
     >
       <table class="min-w-full divide-y divide-primary">
-        <thead class="bg-primary-100">
+        <thead class="bg-primary-200">
           <tr
             v-for="headerGroup in table.getHeaderGroups()"
             :key="headerGroup.id"
@@ -92,11 +108,12 @@ const globalSearch = defineModel<string>('globalSearch', { default: '' });
             </td>
           </tr>
           <tr
-            v-for="row in table.getRowModel().rows"
+            v-for="(row, index) in table.getRowModel().rows"
             :key="row.id"
             :data-row-id="row.id"
-            class="hover:bg-primary/10"
+            class="hover:bg-primary-300"
             :class="{
+              'bg-primary-100': isStripedRow(table.getRowModel().rows, index),
               'animate-row-highlight': highlightedRowId === row.id,
             }"
           >
